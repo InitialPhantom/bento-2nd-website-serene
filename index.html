@@ -642,9 +642,6 @@ media.forEach(m=>m&&m.tagName==='VIDEO'&&m.addEventListener('seeked',()=>{if(m._
 function applyListen(){const on=listenOn;media.forEach((m,i)=>{if(m&&m.tagName==='VIDEO')audible(m,on&&i===reelI)});$('#npMini')?.setAttribute('aria-pressed',String(on));const b=$('#npSnd');if(b){b.setAttribute('aria-pressed',String(on));b.textContent=on?'sound on':'sound off'}}
 function fit(cv){const r=cv.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(2,Math.round(r.width)),h=Math.max(2,Math.round(r.height));
   if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}return[w,h,dpr]}
-// colour painted at 1 css px, ordered-dithered in place, then scaled up crisp
-function dith1(F,w,h,paint){if(F.o.width!==w||F.o.height!==h){F.o.width=w;F.o.height=h}const c=F.o.getContext('2d',{willReadFrequently:true});
-  c.globalAlpha=1;c.fillStyle=C.paper;c.fillRect(0,0,w,h);paint(c);let im;try{im=c.getImageData(0,0,w,h)}catch{return null}ditherImg(im);c.putImageData(im,0,0);return F.o}
 const films=[];
 function filmTile(tile,i,draw){const F={tile,cv:tile.querySelector('canvas'),o:document.createElement('canvas'),i,rv:0,vis:true,hover:false,draw};
   new IntersectionObserver(es=>es.forEach(e=>F.vis=e.isIntersecting)).observe(tile);
@@ -653,10 +650,7 @@ function filmTile(tile,i,draw){const F={tile,cv:tile.querySelector('canvas'),o:d
 const CAN_HOVER=matchMedia('(hover:hover) and (pointer:fine)');
 const hovered=el=>CAN_HOVER.matches&&el.matches(':hover');
 // a film tile: dithered, clearing to full colour on hover (or as far as the Clarity tile says)
-function drawFilm(F){const[w,h,dpr]=fit(F.cv),c=F.cv.getContext('2d');F.rv=lerp(F.rv,hovered(F.tile)?1:0,.3);
-  c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;
-  if(F.rv<.995){const o=dith1(F,w,h,x=>paintSrc(x,F.i,w,h));if(o){c.imageSmoothingEnabled=false;c.drawImage(o,0,0,F.cv.width,F.cv.height)}}
-  if(F.rv>.005){c.imageSmoothingEnabled=true;c.globalAlpha=F.rv;c.setTransform(dpr,0,0,dpr,0,0);paintSrc(c,F.i,w,h);c.globalAlpha=1}}
+function drawFilm(F){const[w,h,dpr]=fit(F.cv),c=F.cv.getContext('2d');c.globalAlpha=1;c.imageSmoothingEnabled=true;c.setTransform(dpr,0,0,dpr,0,0);paintSrc(c,F.i,w,h)}
 $$('.film').forEach(t=>{const i=+t.dataset.i;filmTile(t,i,drawFilm);tap(t,()=>openLb(i,t))});
 tap($('#latest'),()=>openLb(3,$('#f4')));
 
@@ -703,12 +697,14 @@ function setTheme(dark,quiet){const h=document.documentElement;if(!quiet){h.clas
 setTheme(store.get('lyn-theme','light')==='dark',true);
 tap($('#blink'),()=>{eye.st.pop=T;setTheme(!isDark())});
 
-// one quiet loop for every film tile (~15 fps is plenty for the dither)
+// one loop for the film tiles: frames every display frame (30 a second on phones), bookkeeping ~15 times a second
 applyListen();npStart();syncPlay();media.forEach(m=>m&&m.tagName==='VIDEO'&&m.addEventListener('canplay',syncPlay,{once:true}));
-{let last=0;(function tick(now){requestAnimationFrame(tick);if(now-last<66)return;last=now;tails(media);tails(lbItems.map((_,i)=>lbVid(i)));if(!lb.hidden)return;
+{let last=0,lastF=0;(function tick(now){requestAnimationFrame(tick);
+  if(lb.hidden&&now-lastF>=(LITE?32:0)){lastF=now;for(const F of films){if(!F.vis)continue;const still=LITE&&F.i!==reelI;if(still&&(F.drawn||!ready(media[F.i])))continue;
+    F.draw(F);F.drawn=true;if(still&&media[F.i]?.tagName==='VIDEO')media[F.i].pause()}}
+  if(now-last<66)return;last=now;tails(media);tails(lbItems.map((_,i)=>lbVid(i)));if(!lb.hidden)return;
   for(const m of media)if(m&&m.tagName==='VIDEO'&&m.playbackRate!==PACE)m.playbackRate=PACE;
-  reelTrack();npTick();for(const F of films){if(!F.vis)continue;const still=LITE&&F.i!==reelI;if(still&&(F.drawn||!ready(media[F.i])))continue;
-    F.draw(F);F.drawn=true;if(still&&media[F.i]?.tagName==='VIDEO')media[F.i].pause()}})(0)}
+  reelTrack();npTick()})(0)}
 
 /* ---------- message me (sent with Web3Forms, no server needed) ---------- */
 // Web3Forms access key: public by design, it only lets this form email the inbox it was made for.
@@ -802,9 +798,6 @@ const WALLS=Array.from({length:WALL_N},(_,i)=>{const n=pad2(i+1);return{n,src:'a
 WALLS.slice(0,TILE_N).forEach(p=>{p.img=new Image();p.img.decoding='async';p.img.src=p.src});
 $('#wallCount').textContent=pad2(WALL_N);
 function coverImg(c,m,x,y,w,h){const k=Math.max(w/m.naturalWidth,h/m.naturalHeight),dw=m.naturalWidth*k,dh=m.naturalHeight*k;c.drawImage(m,x+(w-dw)/2,y+(h-dh)/2,dw,dh)}
-function wallDither(p,w,h){if(p.dz&&p.dz.width===w&&p.dz.height===h&&p.dk===C.dark)return p.dz;if(!p.img||!p.img.naturalWidth)return null;
-  const cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d',{willReadFrequently:true});x.fillStyle=C.paper;x.fillRect(0,0,w,h);coverImg(x,p.img,0,0,w,h);
-  let im;try{im=x.getImageData(0,0,w,h)}catch{return null}ditherImg(im);x.putImageData(im,0,0);p.dz=cv;p.dk=C.dark;return cv}
 const wallT=$('#walls'),shown=WALLS.slice(0,TILE_N);
 const walls=scene(wallT,$('#walls canvas'),(c,w,h,t,dt,S)=>{const st=S.st,n=shown.length,pad=14,ch=Math.max(10,Math.round(h-pad*2)),cw=Math.round(ch*9/16),gap=10;
   const step=Math.min(cw+gap,(w-pad*2-cw)/(n-1)),x0=(w-(step*(n-1)+cw))/2;
@@ -813,8 +806,7 @@ const walls=scene(wallT,$('#walls canvas'),(c,w,h,t,dt,S)=>{const st=S.st,n=show
   const order=[...shown.keys()].filter(i=>i!==hi);if(hi>=0)order.push(hi);
   for(const i of order){const p=shown[i];p.lift=lerp(p.lift||0,i===hi?1:0,Math.min(1,dt*10+.02));const x=Math.round(x0+i*step),y=pad-p.lift*6;
     c.save();c.beginPath();c.roundRect(x,y,cw,ch,8);c.clip();c.fillStyle=C.paper;c.fillRect(x,y,cw,ch);
-    const d=wallDither(p,cw,ch);if(d){c.imageSmoothingEnabled=false;c.drawImage(d,x,y,cw,ch)}
-    if(st.rv>.01&&p.img&&p.img.naturalWidth){c.globalAlpha=st.rv;c.imageSmoothingEnabled=true;coverImg(c,p.img,x,y,cw,ch);c.globalAlpha=1}
+    if(p.img&&p.img.naturalWidth){c.imageSmoothingEnabled=true;coverImg(c,p.img,x,y,cw,ch)}
     c.restore();c.lineWidth=2;c.strokeStyle=C.tile;c.beginPath();c.roundRect(x,y,cw,ch,8);c.stroke()}
 },{rv:0});
 shown.forEach(p=>p.img.addEventListener('load',()=>paint(walls,0)));
